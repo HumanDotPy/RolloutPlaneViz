@@ -11,7 +11,7 @@ license = "Apache-2.0"
 dependencies = [
   "fastapi==0.141.1",
   "pydantic==2.13.4",
-  "rolloutplane @ git+https://github.com/WASlab/RolloutPlane.git@41b585e5111e5087251ee24ec54c3e96712aeff7",
+  "rolloutplane @ git+https://github.com/HumanDotPy/RolloutPlane.git@41b585e5111e5087251ee24ec54c3e96712aeff7",
   "uvicorn[standard]==0.52.1",
 ]
 
