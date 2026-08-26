@@ -6,6 +6,7 @@ import type {
   ReportReceipt,
   ReportRequest,
   ReportVerification,
+  ParticipantSummary,
   RolloutPage,
   RolloutTrace,
   RunSummary,
@@ -35,6 +36,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 export const api = {
   metadata: () => get<ServiceMetadata>('/api/v1/metadata'),
+  participants: () => get<ParticipantSummary[]>('/api/v1/participants'),
   runs: () => get<RunSummary[]>('/api/v1/runs'),
   dashboard: (runId: string) => get<Dashboard>(`/api/v1/runs/${encodeURIComponent(runId)}/dashboard`),
   compare: (request: ComparisonRequest) => post<Comparison>('/api/v1/comparisons', request),

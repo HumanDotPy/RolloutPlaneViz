@@ -20,6 +20,9 @@ def test_dashboard_trace_metadata_and_rollout_filters() -> None:
 
         runs = client.get("/api/v1/runs").json()
         assert len(runs) == 1
+        assert runs[0]["mode"] == "post_training"
+        participants = client.get("/api/v1/participants").json()
+        assert participants[0]["model"] == runs[0]["model"]
         dashboard = client.get(f"/api/v1/runs/{runs[0]['run_id']}/dashboard").json()
         assert len(dashboard["series"]) == 4
         assert dashboard["kpis"][0]["label"] == "Validation success"

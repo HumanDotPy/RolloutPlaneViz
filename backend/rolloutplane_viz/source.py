@@ -24,6 +24,7 @@ from rolloutplane_viz.models import (
     Breakdown,
     BundleSummary,
     Dashboard,
+    ParticipantSummary,
     Point,
     RolloutPage,
     RolloutRow,
@@ -32,6 +33,7 @@ from rolloutplane_viz.models import (
     Series,
     TaskResult,
     TraceEvent,
+    WorkspaceSummary,
 )
 
 
@@ -39,6 +41,7 @@ class DataSource(ABC):
     source_kind = "unknown"
     refresh_seconds = 10.0
     max_series_points = 2_000
+    workspaces: tuple[WorkspaceSummary, ...] = ()
 
     @abstractmethod
     async def runs(self) -> list[RunSummary]: ...
@@ -53,6 +56,22 @@ class DataSource(ABC):
         statistical comparisons and reports never inherit presentation sampling.
         """
         return await self.dashboard(run_id)
+
+    async def participants(self) -> list[ParticipantSummary]:
+        grouped: dict[str, list[RunSummary]] = defaultdict(list)
+        for run in await self.runs():
+            participant_id = run.participant_id or run.model
+            grouped[participant_id].append(run)
+        return [
+            ParticipantSummary(
+                participant_id=participant_id,
+                name=rows[0].participant_name or rows[0].model,
+                model=rows[0].model,
+                run_count=len(rows),
+                modes=sorted({row.mode for row in rows}),
+            )
+            for participant_id, rows in sorted(grouped.items())
+        ]
 
     @abstractmethod
     async def trace(self, rollout_id: str) -> RolloutTrace | None: ...
