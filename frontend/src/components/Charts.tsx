@@ -9,6 +9,19 @@ const grid = '#dfe4df'
 const cyan = '#00a9a5'
 const coral = '#ef765e'
 const lime = '#8aa63b'
+const neutral = '#aeb7b1'
+
+export function breakdownColor(label: string, index: number, semantic: boolean): string {
+  if (!semantic) return index === 0 ? cyan : index === 1 ? coral : lime
+  const normalized = label.trim().toLowerCase()
+  if (/(^|[_ -])(fulfilled|success|completed|complete|win)(s|ed)?$/.test(normalized)) {
+    return normalized.includes('fulfilled') || normalized.includes('complete') ? '#26715e' : cyan
+  }
+  if (/(expired|failed|failure|interrupted|error|fault|death|invalid|turn limit|no progress|abandoned|stopped|timeout)/.test(normalized)) {
+    return coral
+  }
+  return neutral
+}
 
 const base = {
   animationDuration: 420,
@@ -106,7 +119,7 @@ export function ThroughputChart({ series, range, onRangeChange }: TimeChartProps
   return <EChart option={option} group="run-time" onRangeChange={onRangeChange} />
 }
 
-export function BreakdownChart({ values }: { values: Breakdown[] }) {
+export function BreakdownChart({ values, semantic = false }: { values: Breakdown[]; semantic?: boolean }) {
   const option = useMemo<EChartsOption>(() => ({
     ...base,
     legend: { show: false },
@@ -124,12 +137,12 @@ export function BreakdownChart({ values }: { values: Breakdown[] }) {
       type: 'bar',
       data: values.map((value, index) => ({
         value: value.value,
-        itemStyle: { color: index === 0 ? cyan : index === 1 ? coral : '#aeb7b1' },
+        itemStyle: { color: breakdownColor(value.label, index, semantic) },
       })),
       barWidth: 8,
       label: { show: true, position: 'right', formatter: '{c}%', color: ink, fontSize: 10 },
     }],
-  }), [values])
+  }), [values, semantic])
   return <EChart option={option} />
 }
 

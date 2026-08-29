@@ -20,6 +20,27 @@ class RunSummary(Model):
     algorithm: str | None = None
     finished_at_ns: int | None = None
     current_checkpoint: str | None = None
+    mode: Literal["eval", "post_training"] = "post_training"
+    participant_id: str | None = None
+    participant_name: str | None = None
+
+
+class ParticipantSummary(Model):
+    participant_id: str
+    name: str
+    model: str
+    provider: str | None = None
+    harness: str | None = None
+    run_count: int = Field(default=0, ge=0)
+    modes: list[Literal["eval", "post_training"]] = Field(default_factory=list)
+
+
+class WorkspaceSummary(Model):
+    workspace_id: str
+    label: str
+    mode: Literal["eval", "post_training"]
+    module_url: str
+    element_name: str
 
 
 class BundleSummary(Model):
@@ -265,3 +286,4 @@ class ServiceMetadata(Model):
     max_series_points: int
     report_store: str
     features: list[str]
+    workspaces: list[WorkspaceSummary] = Field(default_factory=list)

@@ -30,6 +30,7 @@ from rolloutplane_viz.models import (
     ComparisonMethod,
     ComparisonRequest,
     Dashboard,
+    ParticipantSummary,
     ReportDocument,
     ReportReceipt,
     ReportRequest,
@@ -41,6 +42,7 @@ from rolloutplane_viz.models import (
     ServiceMetadata,
     TaskResult,
 )
+from rolloutplane_viz.plugins import VizPlugin, plugin_from_environment
 from rolloutplane_viz.source import DataSource, DemoSource, LiveSource
 from rolloutplane_viz.statistics import compare_series
 
@@ -326,9 +328,15 @@ def _comparison(data: Dashboard, request: ComparisonRequest) -> Comparison:
 def create_app(
     source: DataSource | None = None,
     report_directory: str | Path | None = None,
+    plugin: VizPlugin | None = None,
 ) -> FastAPI:
     target = os.environ.get("ROLLOUTPLANE_TARGET")
-    selected_source = source or (_live_source_from_environment(target) if target else DemoSource())
+    selected_plugin = plugin or (None if source is not None else plugin_from_environment())
+    selected_source = source or (
+        selected_plugin.source
+        if selected_plugin is not None
+        else (_live_source_from_environment(target) if target else DemoSource())
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -339,6 +347,8 @@ def create_app(
 
     app = FastAPI(title="RolloutPlane Viz", version=__version__, lifespan=lifespan)
     app.state.source = selected_source
+    if selected_plugin is not None:
+        selected_plugin.mount(app)
     report_root = Path(
         report_directory
         or os.environ.get("ROLLOUTPLANE_VIZ_REPORT_DIR", ".rolloutplane-viz/reports")
@@ -385,8 +395,15 @@ def create_app(
                 "immutable-report-snapshots",
                 "report-verification",
                 "portable-report-export",
+                "participant-navigation",
+                "workspace-plugins",
             ],
+            workspaces=list(selected_source.workspaces),
         )
+
+    @app.get("/api/v1/participants")
+    async def participants() -> list[ParticipantSummary]:
+        return await selected_source.participants()
 
     @app.get("/api/v1/runs", response_model=list[RunSummary])
     async def runs() -> list[RunSummary]:

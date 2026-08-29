@@ -9,6 +9,27 @@ export interface RunSummary {
   algorithm: string | null
   finished_at_ns: number | null
   current_checkpoint: string | null
+  mode: 'eval' | 'post_training'
+  participant_id: string | null
+  participant_name: string | null
+}
+
+export interface ParticipantSummary {
+  participant_id: string
+  name: string
+  model: string
+  provider: string | null
+  harness: string | null
+  run_count: number
+  modes: Array<'eval' | 'post_training'>
+}
+
+export interface WorkspaceSummary {
+  workspace_id: string
+  label: string
+  mode: 'eval' | 'post_training'
+  module_url: string
+  element_name: string
 }
 
 export interface BundleSummary {
@@ -198,4 +219,5 @@ export interface ServiceMetadata {
   max_series_points: number
   report_store: string
   features: string[]
+  workspaces: WorkspaceSummary[]
 }

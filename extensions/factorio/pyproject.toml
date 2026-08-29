@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rolloutplane-viz-factorio"
+version = "0.1.0"
+description = "Optional Factorio evaluation source and workspace for RolloutPlane Viz."
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["rolloutplane-viz>=0.3.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=9,<10", "pytest-asyncio>=1.2,<2", "ruff>=0.14,<1"]
+
+[project.entry-points."rolloutplane_viz.plugins"]
+factorio = "rolloutplane_viz_factorio.plugin:create_plugin"
+
+[tool.uv.sources]
+rolloutplane-viz = { path = "../../backend", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["rolloutplane_viz_factorio"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"rolloutplane_viz_factorio/static" = "rolloutplane_viz_factorio/static"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]

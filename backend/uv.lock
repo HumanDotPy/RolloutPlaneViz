@@ -697,7 +697,7 @@ wheels = [
 [[package]]
 name = "rolloutplane"
 version = "0.2.0"
-source = { git = "https://github.com/WASlab/RolloutPlane.git?rev=41b585e5111e5087251ee24ec54c3e96712aeff7#41b585e5111e5087251ee24ec54c3e96712aeff7" }
+source = { git = "https://github.com/HumanDotPy/RolloutPlane.git?rev=41b585e5111e5087251ee24ec54c3e96712aeff7#41b585e5111e5087251ee24ec54c3e96712aeff7" }
 dependencies = [
     { name = "grpcio" },
     { name = "protobuf" },
@@ -733,7 +733,7 @@ requires-dist = [
     { name = "pydantic", specifier = "==2.13.4" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9,<10" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.2,<2" },
-    { name = "rolloutplane", git = "https://github.com/WASlab/RolloutPlane.git?rev=41b585e5111e5087251ee24ec54c3e96712aeff7" },
+    { name = "rolloutplane", git = "https://github.com/HumanDotPy/RolloutPlane.git?rev=41b585e5111e5087251ee24ec54c3e96712aeff7" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.14,<1" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.52.1" },
 ]
