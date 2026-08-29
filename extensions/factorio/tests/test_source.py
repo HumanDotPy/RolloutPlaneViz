@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from rolloutplane_viz_factorio.source import FactorioSource
+from rolloutplane_viz_factorio.source import FactorioSource, _task_label
 
 
 def write_json(path: Path, value: object) -> None:
@@ -37,8 +37,21 @@ def make_run(root: Path, name: str, model: str = "muse") -> Path:
                     "quantity": 100,
                     "template_id": "consolidate-smelting",
                     "effective_difficulty": 4.2,
-                    "features": {"stage_band": 0},
-                    "context": {"technology_ids": ["automation"]},
+                    "factory_band": 0,
+                    "target_band": 1,
+                    "features": {
+                        "stage_band": 1,
+                        "factory_band": 0,
+                        "target_band": 1,
+                    },
+                    "context": {
+                        "technology_ids": ["automation"],
+                        "factory_band": 0,
+                    },
+                    "policy_evidence": {
+                        "lane": "frontier",
+                        "selection_reason": "lane_schedule",
+                    },
                 },
                 "outcome": {
                     "status": "fulfilled",
@@ -66,6 +79,41 @@ def make_run(root: Path, name: str, model: str = "muse") -> Path:
         },
     )
     return path
+
+
+def test_mixed_sustained_task_label_lists_each_independent_line() -> None:
+    assert _task_label(
+        {
+            "item_name": "iron-plate",
+            "quantity": 700,
+            "order_kind": "sustained",
+            "products": [
+                {"product": "iron-plate", "quantity": 450},
+                {"product": "copper-plate", "quantity": 250},
+            ],
+            "policy_evidence": {
+                "lines": {
+                    "iron-plate": {"target_rate": 60.0},
+                    "copper-plate": {"target_rate": 22.5},
+                }
+            },
+        }
+    ) == "60/min iron-plate + 22.5/min copper-plate sustained"
+
+
+def test_outcome_statuses_keep_fulfilled_and_expired_distinct(tmp_path: Path) -> None:
+    path = make_run(tmp_path, "run-statuses")
+    record = json.loads((path / "session.partial.json").read_text())
+    source = FactorioSource(tmp_path)
+
+    fulfilled = source._row(path, record, record["epochs"][0])
+    expired_epoch = json.loads(json.dumps(record["epochs"][0]))
+    expired_epoch["spec"]["epoch_index"] = 2
+    expired_epoch["outcome"]["status"] = "expired"
+    expired = source._row(path, record, expired_epoch)
+
+    assert fulfilled.status == "completed"
+    assert expired.status == "expired"
 
 
 @pytest.mark.asyncio
@@ -104,11 +152,29 @@ async def test_projects_multiple_participants_orders_and_progression(tmp_path: P
         next(series for series in dashboard.series if series.name == "contract.stage_band")
         .points[0]
         .value
-        == 0
+        == 1
     )
+    assert next(
+        series for series in dashboard.series if series.name == "contract.factory_band"
+    ).points[0].value == 0
+    assert next(
+        series for series in dashboard.series if series.name == "contract.target_band"
+    ).points[0].value == 1
+    assert next(
+        series
+        for series in dashboard.series
+        if series.name == "contract.raw_delivery_ratio"
+    ).points[0].value == 1
     overview = source.overview("run-muse")
     assert overview["history"][0]["mixture"] == "consolidation"
+    assert overview["history"][0]["factory_band"] == 0
+    assert overview["history"][0]["target_band"] == 1
+    assert overview["history"][0]["policy_lane"] == "frontier"
+    assert overview["history"][0]["selection_reason"] == "lane_schedule"
+    assert overview["history"][0]["raw_delivery_ratio"] == 1
+    assert overview["history"][0]["service_completion_ratio"] == 1
     assert overview["active_order"]["committed_spec"]["item_name"] == "steel-plate"
+    assert dashboard.bundle_details[0].policy_step == 1
 
 
 @pytest.mark.asyncio
@@ -129,3 +195,61 @@ async def test_partial_completed_at_does_not_mark_session_completed(tmp_path: Pa
 
     write_json(path / "session.json", record)
     assert (await source.runs())[0].status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_stopped_heartbeat_marks_unfinalized_order_interrupted(tmp_path: Path) -> None:
+    path = make_run(tmp_path, "run-interrupted")
+    write_json(
+        path / "active-order.json",
+        {
+            "status": "committed",
+            "epoch_index": 2,
+            "committed_spec": {
+                "epoch_index": 2,
+                "item_name": "electronic-circuit",
+                "quantity": 100,
+                "order_kind": "sustained",
+                "features": {"required_rate_per_minute": 3.34},
+            },
+        },
+    )
+    write_json(path / "heartbeat.json", {"status": "stopped"})
+
+    source = FactorioSource(tmp_path)
+    assert (await source.runs())[0].status == "interrupted"
+    dashboard = await source.dashboard("run-interrupted")
+    assert dashboard.rollouts[-1].status == "interrupted"
+    assert dashboard.rollouts[-1].termination_reason == (
+        "runner_stopped_before_epoch_finalization"
+    )
+    assert dashboard.rollouts[-1].task == (
+        "3.34/min electronic-circuit sustained"
+    )
+    overview = source.overview("run-interrupted")
+    assert overview["active_order"]["is_active"] is False
+    assert overview["active_order"]["lifecycle_status"] == "interrupted"
+
+
+@pytest.mark.asyncio
+async def test_explicit_interrupted_order_is_not_projected_as_active(tmp_path: Path) -> None:
+    path = make_run(tmp_path, "run-explicit-interruption")
+    write_json(
+        path / "active-order.json",
+        {
+            "status": "interrupted",
+            "epoch_index": 2,
+            "termination_reason": "epoch_finalization_failed",
+            "committed_spec": {
+                "epoch_index": 2,
+                "item_name": "iron-plate",
+                "quantity": 50,
+            },
+        },
+    )
+
+    source = FactorioSource(tmp_path)
+    assert (await source.runs())[0].status == "interrupted"
+    assert (await source.dashboard("run-explicit-interruption")).rollouts[-1].status == (
+        "interrupted"
+    )

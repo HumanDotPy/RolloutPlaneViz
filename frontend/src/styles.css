@@ -78,8 +78,8 @@ code, .muted { color: var(--muted); font: 500 10px/1.2 'IBM Plex Mono', monospac
 td.good { color: #26715e; font-weight: 700; }
 td.bad { color: #ac4a3c; font-weight: 700; }
 .status { display: inline-block; padding: 4px 6px; color: #8e4238; background: rgba(239,118,94,.1); font: 500 9px/1 'IBM Plex Mono', monospace; }
-.status.completed { color: #25685a; background: rgba(0,169,165,.1); }
-.status.failed { color: #f2d6d0; background: #943f34; }
+.status.completed, .status.fulfilled { color: #25685a; background: rgba(0,169,165,.1); }
+.status.failed, .status.expired { color: #f2d6d0; background: #943f34; }
 .status.active { color: #276660; background: rgba(0,169,165,.12); }
 .rollout-filters { display: grid; grid-template-columns: minmax(250px, 1fr) 180px minmax(240px, .7fr); gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .rollout-filters label, .method-strip label { display: grid; gap: 6px; color: var(--muted); font: 500 8px/1 'IBM Plex Mono', monospace; text-transform: uppercase; }

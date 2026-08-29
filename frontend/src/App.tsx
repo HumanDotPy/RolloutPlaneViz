@@ -159,7 +159,7 @@ export default function App() {
         <section className="workspace triage-grid">
           <article className="panel task-panel"><div className="panel-title"><div><p>Curriculum</p><h2>Success by task</h2></div><span>{data.tasks.reduce((sum, task) => sum + task.attempts, 0)} attempts</span></div><TaskChart tasks={data.tasks} /></article>
           <article className="panel compact"><div className="panel-title"><div><p>Wall-clock</p><h2>Time allocation</h2></div></div><BreakdownChart values={data.wallclock} /></article>
-          <article className="panel compact"><div className="panel-title"><div><p>Outcomes</p><h2>Termination causes</h2></div></div><BreakdownChart values={data.terminations} /></article>
+          <article className="panel compact"><div className="panel-title"><div><p>Outcomes</p><h2>Termination causes</h2></div></div><BreakdownChart values={data.terminations} semantic /></article>
         </section>
 
         <section className="rollout-section">

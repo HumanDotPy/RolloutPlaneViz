@@ -49,6 +49,56 @@ def _participant(record: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _format_rate(value: object) -> str | None:
+    try:
+        rate = float(value)
+    except (TypeError, ValueError):
+        return None
+    if rate <= 0:
+        return None
+    return f"{rate:.2f}".rstrip("0").rstrip(".")
+
+
+def _line_rate(spec: dict[str, Any], product: str) -> str | None:
+    policy = spec.get("policy_evidence")
+    lines = policy.get("lines") if isinstance(policy, dict) else None
+    line = lines.get(product) if isinstance(lines, dict) else None
+    if isinstance(line, dict):
+        rate = _format_rate(line.get("target_rate"))
+        if rate is not None:
+            return rate
+    if product == spec.get("item_name"):
+        features = spec.get("features")
+        if isinstance(features, dict):
+            return _format_rate(features.get("required_rate_per_minute"))
+    return None
+
+
+def _task_label(spec: dict[str, Any]) -> str:
+    products = spec.get("products")
+    if isinstance(products, list) and products:
+        lines = []
+        for line in products:
+            if not isinstance(line, dict):
+                continue
+            product = str(line.get("product", "unknown"))
+            rate = _line_rate(spec, product) if spec.get("order_kind") == "sustained" else None
+            lines.append(
+                f"{rate}/min {product}"
+                if rate is not None
+                else f"{int(round(float(line.get('quantity', 0))))} x {product}"
+            )
+        if lines:
+            suffix = " sustained" if spec.get("order_kind") == "sustained" else ""
+            return " + ".join(lines) + suffix
+    if spec.get("order_kind") == "sustained":
+        product = str(spec.get("item_name", "unknown"))
+        rate = _line_rate(spec, product)
+        if rate is not None:
+            return f"{rate}/min {product} sustained"
+    return f"{spec.get('quantity', 0)} x {spec.get('item_name', 'unknown')}"
+
+
 class FactorioSource(DataSource):
     source_kind = "factorio-artifacts"
     refresh_seconds = 3.0
@@ -101,8 +151,10 @@ class FactorioSource(DataSource):
             return "completed"
         heartbeat = _read_json(path / "heartbeat.json")
         if heartbeat and heartbeat.get("status") == "stopped":
-            return "paused"
+            return "interrupted"
         active = _read_json(path / "active-order.json")
+        if active and active.get("status") == "interrupted":
+            return "interrupted"
         completed = len(record.get("epochs", []))
         active_epoch = active.get("epoch_index", 0) if active else 0
         if active and active.get("status") == "committed" and active_epoch > completed:
@@ -115,14 +167,22 @@ class FactorioSource(DataSource):
         run_id = str(record["run_id"])
         started = _timestamp_ns(record.get("started_at"), path.stat().st_ctime_ns)
         final = path / "session.json"
+        status = self._status(path, record)
+        heartbeat = path / "heartbeat.json"
         return RunSummary(
             run_id=run_id,
             name=run_id,
-            status=self._status(path, record),
+            status=status,
             model=str(participant.get("model_snapshot", "unknown model")),
             environment="factorio/adaptive-contracts",
             started_at_ns=started,
-            finished_at_ns=final.stat().st_mtime_ns if final.is_file() else None,
+            finished_at_ns=(
+                final.stat().st_mtime_ns
+                if final.is_file()
+                else heartbeat.stat().st_mtime_ns
+                if status == "interrupted" and heartbeat.is_file()
+                else None
+            ),
             current_bundle=str(participant.get("participant_id", run_id)),
             algorithm="adaptive TrueSkill evaluation",
             mode="eval",
@@ -172,6 +232,11 @@ class FactorioSource(DataSource):
             target=str(participant.get("model_snapshot", "unknown")),
             tokenizer="provider-managed",
             engine=str(participant.get("provider", "unknown")),
+            policy_step=int(
+                (record.get("final_rating") or {}).get(
+                    "rated_epoch_count", len(record.get("epochs", []))
+                )
+            ),
             sampling={},
             environment_contract=str(record.get("benchmark_version", "adaptive-contract")),
             reward_contract="contract completion + TrueSkill posterior",
@@ -189,7 +254,7 @@ class FactorioSource(DataSource):
         duration = float(outcome.get("runner_wall_seconds", outcome.get("model_seconds", 0)))
         return RolloutRow(
             rollout_id=f"{record['run_id']}:epoch:{index}",
-            task=f"{spec.get('quantity', 0)} x {spec.get('item_name', 'unknown')}",
+            task=_task_label(spec),
             task_family=str(spec.get("template_id", "unknown")),
             bundle_id=self._bundle(record).bundle_id,
             reward=float(outcome.get("completion_ratio", 0)),
@@ -211,25 +276,39 @@ class FactorioSource(DataSource):
         completed = len(record.get("epochs", []))
         if (
             not active
-            or active.get("status") != "committed"
+            or active.get("status") not in {"committed", "interrupted"}
             or active.get("epoch_index", 0) <= completed
         ):
             return None
         spec = active.get("committed_spec", {})
         index = int(active.get("epoch_index", 0))
         started_ns = (path / "active-order.json").stat().st_mtime_ns
+        run_status = self._status(path, record)
+        heartbeat = path / "heartbeat.json"
+        ended_ns = (
+            heartbeat.stat().st_mtime_ns
+            if run_status == "interrupted" and heartbeat.is_file()
+            else 0
+        )
         return RolloutRow(
             rollout_id=f"{record['run_id']}:epoch:{index}",
-            task=f"{spec.get('quantity', 0)} x {spec.get('item_name', 'unknown')}",
+            task=_task_label(spec),
             task_family=str(spec.get("template_id", "unknown")),
             bundle_id=self._bundle(record).bundle_id,
             reward=0,
-            duration_seconds=max(0, (time.time_ns() - started_ns) / 1e9),
+            duration_seconds=max(
+                0,
+                ((ended_ns or time.time_ns()) - started_ns) / 1e9,
+            ),
             turns=0,
-            status=self._status(path, record),
-            termination_reason="order_in_progress",
+            status=run_status,
+            termination_reason=(
+                "runner_stopped_before_epoch_finalization"
+                if run_status == "interrupted"
+                else "order_in_progress"
+            ),
             started_at_ns=started_ns,
-            ended_at_ns=0,
+            ended_at_ns=ended_ns,
             worker_id=str(_participant(record).get("harness_version", "unknown")),
             attempt=index,
             decision_chunk=index,
@@ -250,7 +329,10 @@ class FactorioSource(DataSource):
             "rating.conservative": ("rating", []),
             "contract.difficulty": ("difficulty", []),
             "contract.stage_band": ("band", []),
+            "contract.factory_band": ("band", []),
+            "contract.target_band": ("band", []),
             "contract.completion_ratio": ("ratio", []),
+            "contract.raw_delivery_ratio": ("ratio", []),
             "contract.interventions": ("calls", []),
             "contract.simulation_ticks": ("ticks", []),
             "factory.technology_count": ("count", []),
@@ -262,14 +344,36 @@ class FactorioSource(DataSource):
             features = spec.get("features", {})
             rating = epoch.get("rating_after") or epoch.get("rating_before") or {}
             context = spec.get("context", {})
-            products.add(str(spec.get("item_name", "unknown")))
+            requested = float(outcome.get("requested_quantity", 0) or 0)
+            delivered = float(outcome.get("delivered_quantity", 0) or 0)
+            raw_delivery_ratio = min(delivered / requested, 1.0) if requested else 0.0
+            factory_band = spec.get(
+                "factory_band",
+                features.get("factory_band", context.get("factory_band", 0)),
+            )
+            target_band = spec.get(
+                "target_band",
+                features.get("target_band", features.get("stage_band", 0)),
+            )
+            lines = spec.get("products")
+            if isinstance(lines, list) and lines:
+                products.update(
+                    str(line.get("product", "unknown"))
+                    for line in lines
+                    if isinstance(line, dict)
+                )
+            else:
+                products.add(str(spec.get("item_name", "unknown")))
             values = {
                 "rating.mu": rating.get("mu", 0),
                 "rating.sigma": rating.get("sigma", 0),
                 "rating.conservative": rating.get("conservative_score", 0),
                 "contract.difficulty": spec.get("effective_difficulty", 0),
                 "contract.stage_band": features.get("stage_band", 0),
+                "contract.factory_band": factory_band or 0,
+                "contract.target_band": target_band or 0,
                 "contract.completion_ratio": outcome.get("completion_ratio", 0),
+                "contract.raw_delivery_ratio": raw_delivery_ratio,
                 "contract.interventions": outcome.get("interventions_used", 0),
                 "contract.simulation_ticks": outcome.get("simulation_ticks_used", 0),
                 "factory.technology_count": len(context.get("technology_ids", [])),
@@ -449,30 +553,62 @@ class FactorioSource(DataSource):
                 or {}
             )
             selected = selection.get("selected_candidate", {})
+            policy = spec.get("policy_evidence", {})
+            requested = float(outcome.get("requested_quantity", 0) or 0)
+            delivered = float(outcome.get("delivered_quantity", 0) or 0)
             history.append(
                 {
                     "epoch": spec.get("epoch_index"),
-                    "item": spec.get("item_name"),
+                    "item": _task_label(spec),
+                    "products": spec.get("products") or [
+                        {
+                            "product": spec.get("item_name"),
+                            "quantity": spec.get("quantity"),
+                        }
+                    ],
+                    "order_kind": spec.get("order_kind", "one_shot"),
                     "quantity": spec.get("quantity"),
                     "template": spec.get("template_id"),
                     "difficulty": spec.get("effective_difficulty"),
                     "band": features.get("stage_band"),
+                    "factory_band": spec.get(
+                        "factory_band",
+                        features.get(
+                            "factory_band", spec.get("context", {}).get("factory_band")
+                        ),
+                    ),
+                    "target_band": spec.get(
+                        "target_band",
+                        features.get("target_band", features.get("stage_band")),
+                    ),
                     "mixture": selected.get("mixture_class")
                     if isinstance(selected, dict)
                     else None,
+                    "policy_lane": policy.get("lane"),
+                    "selection_reason": policy.get("selection_reason"),
                     "status": outcome.get("status"),
                     "delivered": outcome.get("delivered_quantity"),
+                    "raw_delivery_ratio": min(delivered / requested, 1.0)
+                    if requested
+                    else 0.0,
+                    "service_completion_ratio": outcome.get("completion_ratio"),
                     "interventions": outcome.get("interventions_used"),
                     "technologies": len(spec.get("context", {}).get("technology_ids", [])),
                 }
             )
+        run_status = self._status(path, record)
+        active_projection = None
+        if active and active.get("epoch_index", 0) > len(epochs):
+            active_projection = {
+                **active,
+                "lifecycle_status": run_status,
+                "is_active": run_status in {"active", "stalled"},
+            }
         return {
             "run": self._summary(path, record).model_dump(mode="json"),
             "participant": _participant(record),
             "rating": record.get("final_rating", {}),
             "history": history,
-            "active_order": active
-            if active and active.get("epoch_index", 0) > len(epochs)
-            else None,
+            "active_order": active_projection,
             "latest_activity_ns": self._latest_activity_ns(path),
         }
